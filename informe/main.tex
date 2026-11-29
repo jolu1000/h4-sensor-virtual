@@ -1,0 +1,374 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}, group-separator={.}}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\usepackage{caption}
+\usepackage{placeins}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% ---------------- Datos del grupo (EDITAR) ----------------
+\newcommand{\integrantes}{%
+  Vicente Hernández Guerraty & \textbf{Matrícula:} 2022412607\\
+Joaquín Arriagada Beltrán & \textbf{Matrícula:} 2022412071 \\
+Vicente Wiederhold Andrade & \textbf{Matrícula:} 2021460802\\}
+\newcommand{\repo}{https://github.com/jolu1000/h4-sensor-virtual}
+% ----------------------------------------------------------
+
+\begin{document}
+
+% =========================== PORTADA ===========================
+\begin{titlepage}
+\centering
+{\large Universidad de Concepción\\ Facultad de Ingeniería\\
+Departamento de Informática y Ciencias de la Computación\par}
+\vspace{3cm}
+{\Large Análisis y Diseño de Sistemas Ciber-Físicos\par}
+\vspace{0.6cm}
+{\LARGE\bfseries Informe de Avance --- Entrega 1\par}
+\vspace{0.4cm}
+{\Large Proyecto H4: Sensor virtual y reconfiguración ante fallas físicas\par}
+\vspace{0.3cm}
+{\large Barrera móvil a escala con sensor ultrasónico virtual\par}
+\vfill
+{\large Grupo 7\par}
+\vspace{0.4cm}
+{\large\begin{tabular}{ll}\integrantes\end{tabular}\par}
+\vspace{1.2cm}
+Repositorio: \url{\repo}\par
+\vspace{0.4cm}
+12 de noviembre de 2026
+\end{titlepage}
+\setcounter{page}{1}
+
+% ===================== 1. PROBLEMA Y ENFOQUE =====================
+\section{Problema y enfoque}
+
+Las barreras y portones automáticos dependen de un sensor de posición para saber si
+la hoja se movió y para no golpear lo que tienen delante. Si ese sensor se desconecta o
+entrega lecturas falsas, el controlador queda ciego: o detiene el sistema (pérdida de
+disponibilidad) o sigue operando con datos erróneos (riesgo físico).
+
+\textbf{Problema acotado.} Una barrera a escala, movida por un servo SG90, cuya posición
+mide un sensor ultrasónico HC-SR04 principal ($d_1$). Se busca que el sistema
+\emph{detecte} tres fallas físicas reales (sensor principal, actuador y enlace de
+comunicación) y \emph{se reconfigure}: sustituya $d_1$ por un sensor virtual o pase a un
+modo seguro, mediante una máquina de estados que corre en el microcontrolador.
+
+\textbf{Área de CPS.} Tolerancia a fallas y diagnóstico en sistemas embebidos de
+control \cite{blanke,leeseshia}, con sensores virtuales (\emph{soft sensors}) basados en
+datos \cite{kadlec}.
+
+\textbf{Método elegido y alternativas.} Un segundo HC-SR04 ($d_2$) mide el mismo panel;
+el sensor virtual estima $d_1$ con una regresión lineal calibrada en el montaje real.
+\begin{itemize}
+  \item \emph{Redundancia física con votación} (tres sensores, mayoría de dos): detecta
+  cuál falla sin modelo, pero requiere un tercer sensor y más cableado, que el kit
+  disponible no permite (cables y jumpers en mal estado). Con dos sensores la votación
+  no decide; el modelo calibrado sí permite decidir y sustituir.
+  \item \emph{Observador basado solo en el ángulo ordenado al servo}: no necesita
+  segundo sensor, pero el ángulo es una orden, no una medición: si el servo falla, el
+  observador seguiría “viendo” la barrera en la posición pedida, justo cuando no lo está.
+\end{itemize}
+La regresión sobre $d_2$ usa una medición física independiente, se calcula en el Arduino
+con dos multiplicaciones y se valida con datos propios (Sección~\ref{sec:avance}).
+
+% ===================== 2. OBJETIVOS Y KPIs =====================
+\section{Objetivos y KPIs}
+
+\textbf{Objetivo general.} Que la barrera siga operando de forma segura ante fallas
+físicas de sensor, actuador y comunicación, sustituyendo el sensor principal por uno
+virtual cuando falle.
+
+\textbf{Objetivos específicos.}
+\begin{enumerate}
+  \item Estimar $d_1$ con el sensor virtual con $\mathrm{RMSE}\le\SI{3}{cm}$ en el rango
+  de trabajo de 10 a \SI{100}{cm}.
+  \item Detectar cada una de las tres fallas provocadas en menos de \SI{2}{s}, sin falsas
+  alarmas en operación normal.
+  \item Registrar con marca de tiempo el 100\,\% de las lecturas, estimaciones y estados
+  durante las pruebas.
+\end{enumerate}
+
+\begin{table}[!htb]
+\centering\small
+\caption{KPIs del proyecto. $t_f$: instante en que se provoca la falla; $t_e$: instante
+del cambio de estado en el registro.}
+\label{tab:kpi}
+\begin{tabularx}{\linewidth}{@{}p{3.1cm}p{3.6cm}cc Y@{}}
+\toprule
+KPI & Fórmula & Unidad & Meta & Método de medición \\
+\midrule
+Error del sensor virtual & $\sqrt{\tfrac1N\sum (d_1-\hat d_1)^2}$ & cm & $\le 3$ &
+  30\,\% de los datos del ensayo de identificación, no usados en el ajuste \\
+Detección de falla de sensor & $t_e - t_f$ & ms & $\le 500$ &
+  10 desconexiones del sensor \#1; $t_f$ marcado por comando serial \\
+Detección de falla del servo & $t_e - t_f$ & s & $\le 2$ &
+  10 desconexiones de la señal del servo durante un movimiento \\
+Detección de pérdida de enlace & $t_e - t_f$ & s & $\le 3{,}5$ &
+  10 cortes del proceso de la Raspberry Pi \\
+Falsas alarmas & cambios de estado sin falla / tiempo & h$^{-1}$ & 0 &
+  \SI{30}{min} de operación normal registrada \\
+Disponibilidad de la medición & muestras con $d_1$ o $\hat d_1$ / muestras totales & \% &
+  $\ge 99$ & sobre todas las pruebas de falla \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Justificación de las metas.} El error mediano medido entre sensores ya es de
+\SI{1,1}{cm} (Sección~\ref{sec:avance}); la meta de \SI{3}{cm} deja margen para el
+movimiento del panel. Con muestreo de \SI{100}{ms}, confirmar una falla de sensor con 3
+muestras toma \SI{300}{ms}, bajo los \SI{500}{ms}. El SG90 recorre \ang{60} en
+\SI{0,1}{s} \cite{sg90}; esperar \SI{1,5}{s} sin movimiento cubre cualquier orden con
+margen. El heartbeat se envía cada \SI{1}{s} y se declara perdido a los \SI{3}{s}.
+
+% ===================== 3. ARQUITECTURA =====================
+\section{Arquitectura CPS}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[
+  font=\small, >=Stealth,
+  blk/.style={draw, rounded corners=3pt, align=center, minimum height=9mm, inner sep=4pt},
+  lbl/.style={font=\scriptsize, align=center}]
+  % Planta
+  \node[blk, minimum width=26mm] (servo) {Servo SG90\\(actuador)};
+  \node[blk, right=9mm of servo, minimum width=24mm] (panel) {Barrera y panel\\(planta)};
+  \node[blk, right=9mm of panel] (s1) {HC-SR04 \#1\\ principal, $d_1$};
+  \node[blk, right=6mm of s1] (s2) {HC-SR04 \#2\\ correlacionado, $d_2$};
+  \begin{scope}[on background layer]
+    \node[draw, dashed, rounded corners, fit=(servo)(panel)(s1)(s2), inner sep=5pt, yshift=1.5mm,
+      inner ysep=7pt, label={[font=\scriptsize]above left:Mundo físico}] (fis) {};
+  \end{scope}
+  \node[blk, below=14mm of panel.south west, anchor=north west, xshift=-37mm, minimum width=118mm] (ard)
+    {\textbf{Arduino UNO}: medición a 10\,Hz $\cdot$ sensor virtual $\cdot$ detector de fallas
+     $\cdot$ máquina de estados};
+  \node[blk, below=10mm of ard.south west, anchor=north west, minimum width=78mm] (rpi)
+    {\textbf{Raspberry Pi 3B+}: \texttt{registrar.py} (marca de tiempo, heartbeat)};
+  \node[blk, right=6mm of rpi] (db) {SQLite (microSD)};
+  \node[blk, right=6mm of db] (led) {LED de estado};
+  \draw[->] (servo) -- node[lbl, above]{mueve} (panel);
+  \draw[->] (panel) -- node[lbl, above]{eco} (s1);
+  \draw[->] (panel.north) -- ++(0,3mm) -| (s2.north);
+  \draw[->] (ard.north -| servo) -- node[lbl, left]{PWM D9} (servo.south);
+  \draw[->] (s1.south) -- node[lbl, right]{D2, D3} (s1.south |- ard.north);
+  \draw[->] (s2.south) -- node[lbl, right]{D4, D5} (s2.south |- ard.north);
+  \draw[<->] (rpi.north) -- node[lbl, right]{USB serial 115200\,bd: datos 10\,Hz $\uparrow$, heartbeat 1\,Hz $\downarrow$} (rpi.north |- ard.south);
+  \draw[->] (led.north |- ard.south) -- node[lbl, right]{D8} (led.north);
+  \draw[->] (rpi) -- (db);
+\end{tikzpicture}
+\caption{Arquitectura del sistema. Toda la lógica de seguridad corre en el Arduino; la
+Raspberry Pi solo registra, por lo que perder el enlace no detiene la barrera.}
+\label{fig:arq}
+\end{figure}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Señales, interfaz y período de muestreo.}
+\label{tab:senales}
+\begin{tabularx}{\linewidth}{@{}l l l Y@{}}
+\toprule
+Señal & Interfaz / pines & Período & Justificación \\
+\midrule
+$d_1$, $d_2$ [cm] & GPIO digital: Trig D2/D4, Echo D3/D5 & \SI{100}{ms} &
+  Un eco a \SI{4}{m} tarda \SI{23}{ms}; dos disparos alternados con \SI{15}{ms} de pausa
+  evitan la interferencia y caben holgados en el ciclo \\
+$\theta$ (orden al servo) [°] & PWM D9 (50\,Hz) & \SI{100}{ms} &
+  Pasos de \ang{2} por ciclo: el panel se mueve sin saltos que el sensor no alcance a seguir \\
+Trama de datos y estado & USB serial, 115\,200\,bd & \SI{100}{ms} &
+  Una línea de unos 30 caracteres tarda $\approx$\SI{3}{ms} \\
+Heartbeat & USB serial (Raspberry $\to$ Arduino) & \SI{1}{s} &
+  Tres heartbeats perdidos ($\SI{3}{s}$) evitan declarar la falla por un retraso aislado \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Calidad de servicio.} Latencia de control: la decisión de la máquina de estados
+se toma en el mismo ciclo de \SI{100}{ms} en que llega la muestra (sin pasar por la
+Raspberry Pi). Latencia de registro $\le\SI{100}{ms}$ desde la medición hasta SQLite.
+Disponibilidad de la medición $\ge 99\,\%$ (Tabla~\ref{tab:kpi}).
+
+\textbf{Seguridad.} \emph{Amenaza:} cualquier equipo conectado al puerto USB puede
+enviar órdenes al servo (\texttt{A<ángulo>}) y mover la barrera.
+\emph{Contramedida:} el Arduino limita el ángulo al rango \ang{30}--\ang{150} y, en
+modo seguro, ignora toda orden de movimiento hasta recibir un comando explícito de
+reinicio (\texttt{R}).
+
+\textbf{Máquina de estados} (Figura~\ref{fig:fsm}). La falla del sensor \#1 se confirma
+con 3 muestras seguidas sin eco o con $|d_1-\hat d_1|>\SI{15}{cm}$ durante 3 muestras. La
+del servo, cuando tras una orden que cambia $\theta$ en al menos \ang{20}, $d_2$ no
+varía más de \SI{3}{cm} en \SI{1,5}{s}. La pérdida de enlace no es un estado: es una
+marca que se activa en cualquier estado y no detiene la operación. Los umbrales son
+iniciales y se ajustarán con los datos de las pruebas.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth, node distance=30mm,
+  st/.style={draw, rounded corners=4pt, minimum width=27mm, minimum height=10mm, align=center},
+  lbl/.style={font=\scriptsize, align=center}]
+  \node[st] (n) {\textbf{NORMAL}\\ \scriptsize usa $d_1$};
+  \node[st, right=of n, fill=yellow!15] (v) {\textbf{SENSOR\_VIRTUAL}\\ \scriptsize usa $\hat d_1$};
+  \node[st, right=of v, fill=red!12] (s) {\textbf{MODO\_SEGURO}\\ \scriptsize detenida, LED};
+  \draw[->] ([yshift=2mm]n.east) -- node[lbl, above]{falla del \#1} ([yshift=2mm]v.west);
+  \draw[->] ([yshift=-2mm]v.west) -- node[lbl, below]{$d_1$ coherente 2\,s} ([yshift=-2mm]n.east);
+  \draw[->] (v) -- node[lbl, above]{falla del \#2\\o del servo} (s);
+  \draw[->] (n.north) -- ++(0,5mm) -| node[lbl, pos=0.25, above]{el panel no sigue la orden del servo} (s.north);
+  \draw[->] (s.south) -- ++(0,-5mm) -| node[lbl, pos=0.25, below]{comando de reinicio \texttt{R}} (n.south);
+\end{tikzpicture}
+\caption{Máquina de estados de reconfiguración, implementada en el Arduino.}
+\label{fig:fsm}
+\end{figure}
+
+% ===================== 4. MODELO DE LA PLANTA =====================
+\section{Modelo de la planta}
+
+\textbf{Sensores.} Cada HC-SR04 mide por tiempo de vuelo \cite{hcsr04}:
+\begin{equation}
+  d = \frac{v\,t_{\text{eco}}}{2}, \qquad v \approx \SI{343}{m/s} \ (\SI{20}{\celsius}).
+\end{equation}
+
+\textbf{Barrera.} El panel va en el extremo de un brazo de largo $R$ que gira con el
+servo. Si el sensor $i$ apunta perpendicular al plano de giro, a una distancia $D_i$ del
+eje del servo, la distancia que mide es
+\begin{equation}
+  d_i(\theta) = D_i - R\cos(\theta-\theta_0), \qquad i\in\{1,2\},
+  \label{eq:geo}
+\end{equation}
+con $\theta_0$ el ángulo en que el panel queda frente a los sensores. Restando ambas
+ecuaciones, el término que depende de $\theta$ se cancela:
+\begin{equation}
+  d_1 = d_2 + (D_1 - D_2) \quad\Rightarrow\quad
+  \hat d_1 = a\,d_2 + b ,
+  \label{eq:virtual}
+\end{equation}
+que es el sensor virtual. Se espera $a\approx 1$ y $b\approx D_1-D_2$; la regresión deja
+que los datos corrijan diferencias de montaje (inclinación, ganancia de cada sensor).
+
+\textbf{Actuador.} El SG90 se modela como un seguidor de la orden con velocidad
+limitada: $|\dot\theta|\le\omega_{\max}\approx\SI{600}{\degree/s}$ (\ang{60} en
+\SI{0,1}{s} a \SI{4,8}{V}, sin carga \cite{sg90}).
+
+\textbf{Parámetros y supuestos.} $a$ [cm/cm], $b$ [cm], $D_i$, $R$ [cm], $\theta_0$ [°],
+$\omega_{\max}$ [°/s]. Se supone temperatura constante, panel plano y más ancho que el
+cono de ambos sensores (unos \ang{15}), ecos solo del panel en el rango 10--\SI{100}{cm} y
+servo sin carga relevante.
+
+\textbf{Ensayo de identificación.} Con el panel fijado al servo, ordenar ángulos de
+\ang{30} a \ang{150} en pasos de \ang{10}, registrar 50 muestras por posición, ajustar
+$a$ y $b$ por mínimos cuadrados con el 70\,\% de los datos y medir el RMSE con el 30\,\%
+restante. $\omega_{\max}$ se identifica registrando $d_2$ durante saltos de \ang{60}.
+
+% ===================== 5. PLAN Y RIESGOS =====================
+\section{Plan de trabajo y riesgos}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Plan de trabajo hasta la presentación final.}
+\begin{tabularx}{\linewidth}{@{}Y l l@{}}
+\toprule
+Actividad & Entrega & Responsable \\
+\midrule
+Fijar el panel al servo, alinear sensores, agregar LED de estado & 2 & V. Wiederhold \\
+Ensayo de identificación y ajuste de $a$, $b$ & 2 & V. Hernández \\
+Detector de fallas, sensor virtual y máquina de estados en el sketch & 2 & J. Arriagada \\
+Trasladar \texttt{registrar.py} a la Raspberry Pi; heartbeat; columnas $\hat d_1$, estado y enlace en SQLite & 2 & V. Hernández \\
+Pruebas de las tres fallas (10 repeticiones c/u) & 3 & Todos \\
+Cálculo de KPIs, ajuste de umbrales e informe final & 3 & V. Wiederhold \\
+Presentación final y demostración en vivo & Final & Todos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Riesgos y mitigación.}
+\begin{tabularx}{\linewidth}{@{}p{5.2cm} Y l@{}}
+\toprule
+Riesgo & Mitigación & Responsable \\
+\midrule
+Material del kit en mal estado: cables rotos, pocos jumpers macho-hembra, pines de
+sensores doblados &
+  Montaje compacto con ambos sensores del mismo lado; probar cada cable antes de grabar;
+  las lecturas sin eco quedan como NULL en el registro y se detectan de inmediato & V. Wiederhold \\
+Ecos que no provienen del panel (paredes, cables frente al sensor) &
+  Panel más ancho que el cono; nada a menos de \SI{20}{cm} del frente salvo el panel;
+  operar en 10--\SI{100}{cm} & V. Hernández \\
+El servo reinicia el Arduino al exigir corriente por USB &
+  Condensador de 100--\SI{470}{\micro F} entre 5\,V y GND, o fuente aparte con GND común & V. Wiederhold \\
+Interferencia cruzada entre los dos ultrasónicos &
+  Disparo alternado con \SI{15}{ms} de pausa (ya implementado) & J. Arriagada \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ===================== 6. ESTADO DE AVANCE =====================
+\section{Estado de avance}
+\label{sec:avance}
+
+El primer hito del H4 está cumplido. Funcionan el sketch del Arduino (medición de ambos
+sensores a 10\,Hz, barrido del servo y comandos seriales), \texttt{registrar.py} (serial a
+SQLite con marca de tiempo) y \texttt{graficar.py}. El 09-11-2026, entre las 23:03 y las
+23:07, se registraron 2822 muestras de ambos sensores sin ninguna lectura sin eco
+(Figura~\ref{fig:hito}). En esta entrega el registro se ejecutó en un PC con Linux
+conectado al Arduino por USB; \texttt{registrar.py} no depende del equipo, y su traslado
+a la Raspberry Pi, que asume ese rol en la arquitectura final (Figura~\ref{fig:arq}),
+queda planificado para la Entrega~2.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figs/hito1.png}
+\caption{Evidencia del primer hito. (a) Extracto de la serie registrada: $d_1$ y $d_2$
+siguen el mismo objeto. (b) En el rango 10--\SI{100}{cm} (2048 muestras)
+$d_1 = 0{,}986\,d_2 + 0{,}19$ cm, con $r = 0{,}967$ y error mediano de \SI{1,1}{cm}.
+Los puntos grises son ecos que no vienen del objeto (cuando sale del cono de un
+sensor), y justifican el rango de trabajo elegido.}
+\label{fig:hito}
+\end{figure}
+
+La pendiente medida ($0{,}986$) confirma la predicción $a\approx1$ del
+modelo~\eqref{eq:virtual}. El código, los datos y las figuras están en el repositorio
+\url{\repo}, con historial de commits y compartido con el equipo docente.
+
+\begin{figure}[!htb]
+\centering
+\IfFileExists{figs/foto_montaje.jpg}{%
+  \includegraphics[width=0.5\linewidth]{figs/foto_montaje.jpg}}{%
+  \fbox{\parbox[c][3cm][c]{0.5\linewidth}{\centering\small
+  Subir la foto del montaje como \texttt{figs/foto\_montaje.jpg}}}}
+\caption{Montaje físico: Arduino UNO, protoboard, dos HC-SR04 y servo SG90.}
+\label{fig:foto}
+\end{figure}
+
+% ===================== REFERENCIAS =====================
+\FloatBarrier
+\begin{thebibliography}{9}\small
+\bibitem{leeseshia} E.~A. Lee y S.~A. Seshia, \emph{Introduction to Embedded Systems: A
+  Cyber-Physical Systems Approach}, 2.ª ed. MIT Press, 2017.
+\bibitem{blanke} M.~Blanke, M.~Kinnaert, J.~Lunze y M.~Staroswiecki, \emph{Diagnosis and
+  Fault-Tolerant Control}, 3.ª ed. Springer, 2016.
+\bibitem{kadlec} P.~Kadlec, B.~Gabrys y S.~Strandt, “Data-driven soft sensors in the
+  process industry”, \emph{Computers \& Chemical Engineering}, vol.~33, n.º~4,
+  pp.~795--814, 2009.
+\bibitem{hcsr04} ElecFreaks, \emph{HC-SR04 Ultrasonic Ranging Module}, hoja de datos.
+\bibitem{sg90} TowerPro, \emph{SG90 Micro Servo}, hoja de datos.
+\end{thebibliography}
+
+\end{document}

@@ -9,6 +9,20 @@ __pycache__/
 *.swp
 .vscode/
 .idea/
+.claude/
 
-# Notas internas
+# Temporales de SQLite y registros
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+
+# Notas internas (no son parte de la entrega)
 h4-estado-proyecto.md
+CLAUDE.md
+
+# Fotos de trabajo tomadas en casa (para el repositorio, usar una foto limpia del montaje)
+fotos/
+
+# Copia comprimida del informe (los mismos archivos ya están en informe/)
+informe/*.zip
