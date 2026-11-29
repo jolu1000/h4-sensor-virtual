@@ -29,6 +29,9 @@ import sys
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent   # carpeta del proyecto
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS lecturas (
@@ -141,7 +144,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--puerto")
     ap.add_argument("--baudios", type=int, default=115200)
-    ap.add_argument("--db", default="h4_final.db")
+    ap.add_argument("--db", default=str(RAIZ / "datos" / "h4_final.db"))
     ap.add_argument("--prueba", default="libre", help="etiqueta: P1..P6, demo, ...")
     ap.add_argument("--duracion", type=float, default=0, help="segundos (0 = hasta q/Ctrl+C)")
     ap.add_argument("--simular", action="store_true")

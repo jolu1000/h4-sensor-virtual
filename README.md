@@ -28,7 +28,7 @@ LED de estado: apagado en NORMAL, parpadeando en SENSOR_VIRTUAL, encendido fijo 
 
 - P2 y `P4_fisica` (5 desconexiones reales del cable del servo, las 5 detectadas) son fallas físicas. P3 y P4 usan **inyección de fallas por software** (comando `F`), que da el instante exacto de la falla para medir el tiempo de detección.
 - La disponibilidad no cumple por P2: la retención del sensor virtual era corta y se amplió después de esa prueba (P1 y P3 a P5: 100 %).
-- Tabla completa por prueba: [`kpis.md`](kpis.md). Gráficos: `calibracion.png` y `prueba_P2.png` a `prueba_P5.png`.
+- Tabla completa por prueba: [`resultados/kpis.md`](resultados/kpis.md). Gráficos en `resultados/`.
 
 ### Cambios respecto del informe de avance
 - **Detector del servo por zonas:** con el montaje final, el panel cambia la distancia solo ~1 cm al girar, lo mismo que el ruido del sensor. El criterio original (orden ≥ 20° y d2 cambia < 3 cm en 1,5 s) daba falsas alarmas. Se reemplazó por uno que verifica que lo que ven los sensores calce con el ángulo ordenado: con la orden ≤ 70°, d1 no debe ver el panel; entre 74° y 84°, d2 sí; con ≥ 98°, d2 no.
@@ -49,32 +49,37 @@ LED de estado: apagado en NORMAL, parpadeando en SENSOR_VIRTUAL, encendido fijo 
 | Servo SG90 | señal (naranjo)→D9, rojo→5V, marrón→GND |
 | LED de estado | D8 → resistencia de 220 Ω → LED → GND |
 
-Diagramas: `diagrama_final.png`, `montaje_panel.png` y `protoboard_led.png`.
+Diagramas en `docs/`: `diagrama_final.png`, `montaje_panel.png` y `protoboard_led.png`.
 
-## Archivos
+## Estructura
 
-| Archivo | Qué hace |
-|---|---|
-| `h4_arduino/h4_arduino.ino` | Firmware: medición a 10 Hz, sensor virtual, detectores de fallas, máquina de estados, heartbeat, LED e inyección de fallas |
-| `registrar.py` | Lee la telemetría por USB, envía el heartbeat y guarda lecturas y eventos con marca de tiempo en `h4_final.db` (SQLite) |
-| `calibrar.py` | Ensayo de identificación: mueve el servo por posiciones, ajusta a y b con el 70 % de los datos y mide el RMSE con el 30 % restante |
-| `kpis.py` | Calcula los KPIs de cada prueba (`kpis.md`) y genera los gráficos |
-| `h4_final.db` | Datos finales: calibración y pruebas P1 a P5 |
-| `graficar.py`, `h4_lecturas.db`, `evidencia_hito1.png` | Primer hito (09-11-2026) |
-| `informe/` | Informe de avance (LaTeX) |
-| `GUIA_FINAL.md` | Guía de montaje y pruebas |
+```
+firmware/h4_arduino/h4_arduino.ino   firmware del Arduino: medición a 10 Hz, sensor virtual, detectores de
+                                     fallas, máquina de estados, heartbeat, LED e inyección de fallas
+scripts/registrar.py                 lee la telemetría por USB, envía el heartbeat y guarda lecturas y eventos
+                                     con marca de tiempo en SQLite
+scripts/calibrar.py                  ensayo de identificación: ajusta a y b con el 70 % de los datos y mide el
+                                     RMSE con el 30 % restante
+scripts/kpis.py                      calcula los KPIs de cada prueba y genera los gráficos
+scripts/graficar.py                  gráfico del primer hito
+datos/h4_final.db                    datos finales: calibración y pruebas P1 a P5
+datos/h4_lecturas.db                 datos del primer hito (09-11-2026)
+resultados/                          kpis.md, calibracion.png, prueba_P2.png … prueba_P5.png, evidencia_hito1.png
+docs/                                diagramas de conexión y montaje, guía de montaje y pruebas
+informe/                             informe de avance (LaTeX)
+```
 
 ## Cómo usarlo
 
-1. Subir `h4_arduino/h4_arduino.ino` al Arduino UNO con el Arduino IDE (necesita la librería Servo).
+1. Subir `firmware/h4_arduino/h4_arduino.ino` al Arduino UNO con el Arduino IDE (necesita la librería Servo).
 2. Instalar las dependencias: `pip install pyserial matplotlib numpy`. En Linux, el usuario debe estar en el grupo `dialout`.
-3. Registrar una prueba: `python3 registrar.py --prueba demo`. Mientras graba se pueden escribir comandos:
+3. Registrar una prueba: `python3 scripts/registrar.py --prueba demo`. Mientras graba se pueden escribir comandos:
    - `m texto`: marca el instante de una falla provocada
    - `h`: corta o reanuda el heartbeat
    - `r`: sale de MODO_SEGURO; `s`: reanuda el barrido
    - `f1`, `f2`, `f3`: inyectan una falla (sensor 1, sensor 2, servo); `f0`: la quita
    - `q`: termina
-4. Calibrar: `python3 calibrar.py --desde 82 --hasta 90 --paso 1 --pendiente 1 --guardar`.
-5. Calcular los KPIs: `python3 kpis.py --grafico P2`.
+4. Calibrar: `python3 scripts/calibrar.py --desde 82 --hasta 90 --paso 1 --pendiente 1 --guardar`.
+5. Calcular los KPIs: `python3 scripts/kpis.py --grafico P2`.
 
 Protocolo serial (115200 baudios): una línea cada 100 ms con `t_ms,angulo,d1_cm,d2_cm,d1_est_cm,estado,enlace` (−1 = sin valor; estado 0 NORMAL, 1 SENSOR_VIRTUAL, 2 MODO_SEGURO). Las líneas que empiezan con `#` son mensajes (cambios de estado, parámetros). Otros comandos: `A<n>` ángulo, `K<a>,<b>` calibración, `L<min>,<max>` límites del barrido, `U<cm>` distancia máxima a la que un sensor "ve" el panel, `P` parámetros. K, L y U se guardan en la EEPROM.

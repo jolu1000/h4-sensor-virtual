@@ -17,6 +17,9 @@ import argparse
 import sqlite3
 
 import numpy as np
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent   # carpeta del proyecto
 
 RANGO = (10.0, 30.0)     # igual que RANGO_MIN/RANGO_MAX del sketch (montaje del 29-11)
 DISCREPANCIA = 5.0       # igual que DISCREPANCIA_CM del sketch
@@ -155,7 +158,7 @@ def grafico(L, E, prueba, salida):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--db", default="h4_final.db")
+    ap.add_argument("--db", default=str(RAIZ / "datos" / "h4_final.db"))
     ap.add_argument("--grafico", help="prueba a graficar (P1..P6, demo, ...)")
     args = ap.parse_args()
     con = sqlite3.connect(args.db)
@@ -182,15 +185,15 @@ def main():
                       f"{cel('det_enlace_s')} | {cel('reconfiguracion_%')} | {cel('transiciones')} |")
     tabla = "\n".join(lineas)
     print(tabla)
-    with open("kpis.md", "w", encoding="utf-8") as f:
+    with open(RAIZ / "resultados" / "kpis.md", "w", encoding="utf-8") as f:
         f.write("# KPIs del proyecto H4\n\n" + tabla + "\n\n"
                 "Metas: disponibilidad >= 99 %, RMSE <= 3 cm, sensor 1 y 2 <= 500 ms, "
                 "servo <= 2 s, enlace <= 3,5 s, reconfiguración >= 95 %, "
                 "0 cambios de estado en P1.\n")
-    print("\nTabla guardada en kpis.md")
+    print("\nTabla guardada en resultados/kpis.md")
     if args.grafico:
         L, E = cargar(con, args.grafico)
-        grafico(L, E, args.grafico, f"prueba_{args.grafico}.png")
+        grafico(L, E, args.grafico, str(RAIZ / "resultados" / f"prueba_{args.grafico}.png"))
 
 
 if __name__ == "__main__":

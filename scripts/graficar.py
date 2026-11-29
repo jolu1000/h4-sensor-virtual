@@ -19,12 +19,15 @@ matplotlib.use("Agg")
 import matplotlib.dates
 import matplotlib.pyplot as plt
 import numpy as np
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent   # carpeta del proyecto
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default="h4_lecturas.db")
-    ap.add_argument("--salida", default="evidencia_hito1.png")
+    ap.add_argument("--db", default=str(RAIZ / "datos" / "h4_lecturas.db"))
+    ap.add_argument("--salida", default=str(RAIZ / "resultados" / "evidencia_hito1.png"))
     args = ap.parse_args()
 
     con = sqlite3.connect(args.db)

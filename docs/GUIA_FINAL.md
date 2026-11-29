@@ -19,7 +19,7 @@ source venv/bin/activate
 
 ## 2. Subir el sketch
 
-Abre `h4_arduino/h4_arduino.ino` en el Arduino IDE, elige *Arduino Uno* y `/dev/ttyUSB0`, y súbelo.
+Abre `firmware/h4_arduino/h4_arduino.ino` en el Arduino IDE, elige *Arduino Uno* y `/dev/ttyUSB0`, y súbelo.
 
 En el Monitor Serie a 115200 baudios deberías ver una línea `# params ...` y después líneas como esta:
 
@@ -36,7 +36,7 @@ Primero mira en qué ángulos el panel queda frente a los sensores. Mándalos de
 Calibración (unos 2 minutos):
 
 ```bash
-python3 calibrar.py --desde 60 --hasta 120 --paso 5 --guardar
+python3 scripts/calibrar.py --desde 60 --hasta 120 --paso 5 --guardar
 ```
 
 El script muestra a, b y el RMSE, guarda `calibracion.png` y envía los coeficientes al Arduino, que los guarda en la EEPROM. **Anota el RMSE, porque es un KPI.**
@@ -56,25 +56,24 @@ El script muestra a, b y el RMSE, guarda `calibracion.png` y envía los coeficie
 
 | Prueba | Comando | Qué hacer |
 |---|---|---|
-| P1 Normal | `python3 registrar.py --prueba P1 --duracion 1800 --silencioso` | No tocar nada durante 30 min (si falta tiempo, 10 min) |
-| P2 Sensor 1 | `python3 registrar.py --prueba P2` | Desconectar el cable **Echo** del #1 y volver a conectarlo; esperar a que vuelva a NORMAL (2 s). Repetir 20 veces |
-| P3 Sensor 2 | `python3 registrar.py --prueba P3` | Desconectar el Echo del #2 → MODO_SEGURO. Reconectar, escribir `r` y luego `s`. Repetir 10 veces |
-| P4 Servo | `python3 registrar.py --prueba P4` | Con el barrido activo, escribir `m servo` y en ese momento desconectar el cable **naranjo** del servo → MODO_SEGURO en menos de 2 s. Reconectar, `r`, `s`. Repetir 10 veces |
-| P5 Enlace | `python3 registrar.py --prueba P5` | Escribir `h` (corta el heartbeat) → en unos 3 s el enlace pasa a 0 y el Arduino sigue funcionando. Escribir `h` otra vez para reanudarlo. Repetir 10 veces |
+| P1 Normal | `python3 scripts/registrar.py --prueba P1 --duracion 1800 --silencioso` | No tocar nada durante 30 min (si falta tiempo, 10 min) |
+| P2 Sensor 1 | `python3 scripts/registrar.py --prueba P2` | Desconectar el cable **Echo** del #1 y volver a conectarlo; esperar a que vuelva a NORMAL (2 s). Repetir 20 veces |
+| P3 Sensor 2 | `python3 scripts/registrar.py --prueba P3` | Desconectar el Echo del #2 → MODO_SEGURO. Reconectar, escribir `r` y luego `s`. Repetir 10 veces |
+| P4 Servo | `python3 scripts/registrar.py --prueba P4` | Con el barrido activo, escribir `m servo` y en ese momento desconectar el cable **naranjo** del servo → MODO_SEGURO en menos de 2 s. Reconectar, `r`, `s`. Repetir 10 veces |
+| P5 Enlace | `python3 scripts/registrar.py --prueba P5` | Escribir `h` (corta el heartbeat) → en unos 3 s el enlace pasa a 0 y el Arduino sigue funcionando. Escribir `h` otra vez para reanudarlo. Repetir 10 veces |
 | P6 Recuperación | Se cumple dentro de P2 | Cada reconexión del #1 debe volver a NORMAL sola |
 
 ## 5. KPIs y gráficos para las slides
 
 ```bash
-python3 kpis.py --grafico P2      # tabla en kpis.md y gráfico prueba_P2.png
-python3 kpis.py --grafico P4
+python3 scripts/kpis.py --grafico P2      # tabla en kpis.md y gráfico prueba_P2.png
+python3 scripts/kpis.py --grafico P4
 ```
 
 ## 6. Subir todo al repositorio
 
 ```bash
-git add h4_arduino registrar.py calibrar.py kpis.py GUIA_FINAL.md h4_final.db \
-        calibracion.png kpis.md prueba_*.png informe/main.tex informe/figs
+git add firmware scripts datos resultados docs informe README.md
 git commit -m "Versión final: sensor virtual, máquina de estados, calibración y pruebas"
 git push
 ```

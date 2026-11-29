@@ -20,6 +20,9 @@ import time
 from datetime import datetime
 
 import numpy as np
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent   # carpeta del proyecto
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS calibracion (
@@ -127,7 +130,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--puerto")
-    ap.add_argument("--db", default="h4_final.db")
+    ap.add_argument("--db", default=str(RAIZ / "datos" / "h4_final.db"))
     ap.add_argument("--desde", type=int, default=30)
     ap.add_argument("--hasta", type=int, default=150)
     ap.add_argument("--paso", type=int, default=10)
@@ -136,7 +139,7 @@ def main():
     ap.add_argument("--sesion", help="nombre de la sesión (por defecto, fecha y hora)")
     ap.add_argument("--solo-ajustar", action="store_true")
     ap.add_argument("--guardar", action="store_true", help="enviar K<a>,<b> al Arduino")
-    ap.add_argument("--salida", default="calibracion.png")
+    ap.add_argument("--salida", default=str(RAIZ / "resultados" / "calibracion.png"))
     ap.add_argument("--pendiente", type=float,
                     help="fija a (p. ej. 1 para d1 = d2 + b) y ajusta solo b; útil si el rango es corto")
     args = ap.parse_args()
