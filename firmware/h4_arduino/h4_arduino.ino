@@ -60,8 +60,8 @@ const float RANGO_MIN = 10.0, RANGO_MAX = 30.0;    // lecturas plausibles con el
 //   ZONA_D2_MIN <= orden <= ZONA_D2_MAX -> d2 SÍ debe verlo
 //   orden >= ZONA_C_MIN              -> d2 NO debe verlo
 //   ZONA_B_MIN <= orden <= ZONA_B_MAX  -> se compara d1 con el sensor virtual (si d2 ve el panel)
-const int ZONA_A_MAX = 70, ZONA_D2_MIN = 74, ZONA_D2_MAX = 84, ZONA_C_MIN = 98;
-const int ZONA_B_MIN = 84, ZONA_B_MAX = 88;
+const int ZONA_A_MAX = 76, ZONA_D2_MIN = 80, ZONA_D2_MAX = 90, ZONA_C_MIN = 106;   // remedidas 29-11 17:59 (montaje corrido ~6°)
+const int ZONA_B_MIN = 90, ZONA_B_MAX = 94;   // en las pruebas P1–P5 eran 84–88
 const int N_SERVO = 4;             // desajustes seguidos para declarar la falla del servo
 const uint8_t RETENCION_MAX = 15;  // muestras que el sensor virtual retiene el último d2 bueno (cubre la zona C)
 
@@ -79,8 +79,8 @@ void paramsPorDefecto() {
   p.magia = MAGIA;
   p.a = 1.0;     // modelo d1 = d2 + b (pendiente fija); b se ajusta con calibrar.py
   p.b = -1.187;  // calibración cal_20261129_151902
-  p.angMin = 64;   // barrido que cruza las zonas (ver ZONA_*)
-  p.angMax = 104;
+  p.angMin = 70;   // barrido que cruza las zonas (ver ZONA_*); en las pruebas P1–P5 era 64–104
+  p.angMax = 112;
   p.panelMax = 19.0;  // panel a 13-17 cm; fuera de él, d1 ~22 cm y d2 ~120 cm
 }
 
