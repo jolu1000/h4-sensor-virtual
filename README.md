@@ -1,49 +1,80 @@
-# Proyecto H4 — Primer hito
+# Proyecto H4: Sensor virtual y reconfiguración ante fallas físicas
 
-**Objetivo del hito (rúbrica):** lectura del sensor a sustituir y de una variable correlacionada, registradas con marca de tiempo.
+Análisis y Diseño de Sistemas Ciber-Físicos, Universidad de Concepción, 2026-2. Grupo 7: Vicente Hernández Guerraty, Joaquín Arriagada Beltrán y Vicente Wiederhold Andrade.
 
-- Sensor a sustituir: HC-SR04 #1 (`d1_cm`)
-- Variable correlacionada: HC-SR04 #2 (`d2_cm`) + ángulo del servo (`angulo`)
-- El Arduino mide y mueve el servo; la Raspberry Pi guarda todo en SQLite con marca de tiempo.
+Una barrera a escala: un servo SG90 gira un panel de cartón y dos sensores ultrasónicos HC-SR04 miden la distancia al panel. Un Arduino UNO detecta fallas físicas y reconfigura el sistema con una máquina de estados:
+
+| Falla | Reacción |
+|---|---|
+| Sensor principal (d1) | **SENSOR_VIRTUAL**: d1 se reemplaza por d1_est = a·d2 + b. Vuelve solo a NORMAL tras 2 s de lecturas coherentes. |
+| Sensor secundario (d2) | **MODO_SEGURO**: la barrera se detiene. Se reanuda con el comando `R`. |
+| Servo (el panel no sigue la orden) | **MODO_SEGURO**. |
+| Enlace con el registrador (sin heartbeat) | Se marca `enlace = 0` y el Arduino sigue operando solo. |
+
+LED de estado: apagado en NORMAL, parpadeando en SENSOR_VIRTUAL, encendido fijo en MODO_SEGURO.
+
+## Resultados (29-11-2026)
+
+| KPI | Meta | Resultado |
+|---|---|---|
+| RMSE del sensor virtual (30 % de datos reservados) | ≤ 3 cm | 0,65 cm ✔ |
+| Detección de falla del sensor 1 (P2, cable desconectado, n = 25) | ≤ 500 ms | 203 ms ✔ |
+| Detección de falla del sensor 2 (P3, falla inyectada, n = 10) | ≤ 500 ms | 204 ms ✔ |
+| Detección de falla del servo (P4, falla inyectada, n = 10) | ≤ 2 s | 1,23 s (máx. 1,96 s) ✔ |
+| Detección de pérdida de enlace (P5, n = 10) | ≤ 3,5 s | 2,06 s ✔ |
+| Reconfiguración exitosa (P2) | ≥ 95 % | 100 % ✔ |
+| Falsas alarmas en 30 min de operación normal (P1) | 0 | 0 ✔ |
+| Disponibilidad de la medición (P2 a P5) | ≥ 99 % | ≈ 95 % ✘ |
+
+- P2 y `P4_fisica` (5 desconexiones reales del cable del servo, las 5 detectadas) son fallas físicas. P3 y P4 usan **inyección de fallas por software** (comando `F`), que da el instante exacto de la falla para medir el tiempo de detección.
+- La disponibilidad no cumple por P2: la retención del sensor virtual era corta y se amplió después de esa prueba (P1 y P3 a P5: 100 %).
+- Tabla completa por prueba: [`kpis.md`](kpis.md). Gráficos: `calibracion.png` y `prueba_P2.png` a `prueba_P5.png`.
+
+### Cambios respecto del informe de avance
+- **Detector del servo por zonas:** con el montaje final, el panel cambia la distancia solo ~1 cm al girar, lo mismo que el ruido del sensor. El criterio original (orden ≥ 20° y d2 cambia < 3 cm en 1,5 s) daba falsas alarmas. Se reemplazó por uno que verifica que lo que ven los sensores calce con el ángulo ordenado: con la orden ≤ 70°, d1 no debe ver el panel; entre 74° y 84°, d2 sí; con ≥ 98°, d2 no.
+- **Rango de trabajo:** 10–30 cm, y barrido de 64° a 104°.
+- **Sensor virtual con pendiente fija a = 1**, como predice el modelo geométrico del informe: d1_est = d2 − 1,19 cm.
+- **Registrador en el PC:** no se migró a la Raspberry Pi por falta de fuente de alimentación y de un lector de SD. No afecta la operación, porque toda la detección y la reconfiguración ocurren en el Arduino.
+
+### Limitaciones
+- Con dos sensores no siempre se puede saber cuál falla: una lectura falsa de d2 puede atribuirse al sensor 1.
+- En el tramo calibrado d1 casi no varía (r = −0,61): el RMSE bajo refleja eso más que un seguimiento del movimiento.
+
+## Hardware y conexiones (todo al Arduino UNO)
+
+| Componente | Conexión |
+|---|---|
+| HC-SR04 #1 (principal, d1) | VCC→5V, Trig→D2, Echo→D3, GND→GND |
+| HC-SR04 #2 (correlacionado, d2) | VCC→5V, Trig→D4, Echo→D5, GND→GND |
+| Servo SG90 | señal (naranjo)→D9, rojo→5V, marrón→GND |
+| LED de estado | D8 → resistencia de 220 Ω → LED → GND |
+
+Diagramas: `diagrama_final.png`, `montaje_panel.png` y `protoboard_led.png`.
 
 ## Archivos
 
-| Archivo | Dónde corre | Qué hace |
-|---|---|---|
-| `h4_arduino/h4_arduino.ino` | Arduino UNO | Mide los dos HC-SR04 a 10 Hz, mueve el servo en barrido y manda `t_ms,angulo,d1,d2` por USB |
-| `registrar.py` | Raspberry Pi | Lee el USB, agrega la marca de tiempo y guarda en `h4_lecturas.db` |
-| `graficar.py` | Raspberry Pi o PC | Genera `evidencia_hito1.png` (series de tiempo + correlación d1 vs d2) |
-| `diagrama_conexiones.png` | — | Esquema general de conexiones |
-| `protoboard_montaje.png` | — | Dónde va cada cable en la protoboard, agujero por agujero |
+| Archivo | Qué hace |
+|---|---|
+| `h4_arduino/h4_arduino.ino` | Firmware: medición a 10 Hz, sensor virtual, detectores de fallas, máquina de estados, heartbeat, LED e inyección de fallas |
+| `registrar.py` | Lee la telemetría por USB, envía el heartbeat y guarda lecturas y eventos con marca de tiempo en `h4_final.db` (SQLite) |
+| `calibrar.py` | Ensayo de identificación: mueve el servo por posiciones, ajusta a y b con el 70 % de los datos y mide el RMSE con el 30 % restante |
+| `kpis.py` | Calcula los KPIs de cada prueba (`kpis.md`) y genera los gráficos |
+| `h4_final.db` | Datos finales: calibración y pruebas P1 a P5 |
+| `graficar.py`, `h4_lecturas.db`, `evidencia_hito1.png` | Primer hito (09-11-2026) |
+| `informe/` | Informe de avance (LaTeX) |
+| `GUIA_FINAL.md` | Guía de montaje y pruebas |
 
-## ¿En qué sistema corre?
+## Cómo usarlo
 
-- `h4_arduino.ino` corre **dentro del Arduino**. Se sube con el Arduino IDE desde Windows, Linux (Pop!_OS) o la misma Raspberry.
-- `registrar.py` y `graficar.py` funcionan igual en **Raspberry Pi OS, Pop!_OS y Windows**. El puerto se detecta solo: en Linux es `/dev/ttyUSB0` y en Windows, `COM3` o similar.
-- **Pop!_OS / Linux:** para tener permiso de leer el USB, ejecuta una vez `sudo usermod -aG dialout $USER` y cierra y vuelve a abrir la sesión.
-- **Windows:** usa `python` en vez de `python3`. Si no aparece el puerto, instala el driver CH340.
+1. Subir `h4_arduino/h4_arduino.ino` al Arduino UNO con el Arduino IDE (necesita la librería Servo).
+2. Instalar las dependencias: `pip install pyserial matplotlib numpy`. En Linux, el usuario debe estar en el grupo `dialout`.
+3. Registrar una prueba: `python3 registrar.py --prueba demo`. Mientras graba se pueden escribir comandos:
+   - `m texto`: marca el instante de una falla provocada
+   - `h`: corta o reanuda el heartbeat
+   - `r`: sale de MODO_SEGURO; `s`: reanuda el barrido
+   - `f1`, `f2`, `f3`: inyectan una falla (sensor 1, sensor 2, servo); `f0`: la quita
+   - `q`: termina
+4. Calibrar: `python3 calibrar.py --desde 82 --hasta 90 --paso 1 --pendiente 1 --guardar`.
+5. Calcular los KPIs: `python3 kpis.py --grafico P2`.
 
-## Pasos
-
-1. **Conexiones:** sigue `diagrama_conexiones.png`. Todo va al Arduino; la Raspberry solo se conecta al Arduino por el cable USB.
-2. **Cargar el sketch:** abre `h4_arduino.ino` en el Arduino IDE (desde un PC o desde la Raspberry), elige *Arduino Uno* y el puerto, y súbelo.
-   Si el IDE no reconoce el puerto, el clon usa el chip CH340: en Windows hay que instalar su driver.
-   Prueba rápida: abre el Monitor Serie a 115200 baudios y deberías ver líneas como `12345,90,18.4,19.9`.
-3. **En la Raspberry:**
-   ```bash
-   pip install pyserial matplotlib numpy      # en Raspberry Pi OS reciente: agrega --break-system-packages
-   python3 registrar.py --duracion 120        # graba 2 minutos
-   python3 graficar.py                        # crea evidencia_hito1.png
-   ```
-   Sin hardware puedes probar todo con `python3 registrar.py --simular --duracion 20`.
-4. **Para el informe:** el gráfico `evidencia_hito1.png` (trae fecha y hora), una foto del montaje y el repositorio con commits.
-
-## Comandos del servo (desde el Monitor Serie)
-
-- `S` → barrido automático entre 30° y 150°
-- `A90` → fija el servo en 90° (cualquier valor de 0 a 180)
-
-## Notas
-
-- `d1`/`d2` se guardan como NULL cuando el sensor no devuelve eco (desconectado, tapado o fuera de rango). Eso es justamente lo que después usarán para detectar las fallas.
-- Si el Arduino se reinicia cuando el servo se mueve, el servo está pidiendo demasiada corriente del USB: pongan un condensador (100–470 µF) entre 5V y GND, o alimenten el servo aparte (uniendo los GND).
+Protocolo serial (115200 baudios): una línea cada 100 ms con `t_ms,angulo,d1_cm,d2_cm,d1_est_cm,estado,enlace` (−1 = sin valor; estado 0 NORMAL, 1 SENSOR_VIRTUAL, 2 MODO_SEGURO). Las líneas que empiezan con `#` son mensajes (cambios de estado, parámetros). Otros comandos: `A<n>` ángulo, `K<a>,<b>` calibración, `L<min>,<max>` límites del barrido, `U<cm>` distancia máxima a la que un sensor "ve" el panel, `P` parámetros. K, L y U se guardan en la EEPROM.
