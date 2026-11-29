@@ -26,3 +26,7 @@ fotos/
 
 # Copia comprimida del informe (los mismos archivos ya están en informe/)
 informe/*.zip
+
+# Videos (pesan cientos de MB; GitHub no acepta archivos de más de 100 MB)
+*.mp4
+*.mov
