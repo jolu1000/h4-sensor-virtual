@@ -78,7 +78,7 @@ Params p;
 void paramsPorDefecto() {
   p.magia = MAGIA;
   p.a = 1.0;     // modelo d1 = d2 + b (pendiente fija); b se ajusta con calibrar.py
-  p.b = -1.187;  // calibración cal_20261129_151902
+  p.b = -0.223;  // calibración cal_20261129_180039 (montaje de la demo); P1-P5 usaron -1.187
   p.angMin = 70;   // barrido que cruza las zonas (ver ZONA_*); en las pruebas P1–P5 era 64–104
   p.angMax = 112;
   p.panelMax = 19.0;  // panel a 13-17 cm; fuera de él, d1 ~22 cm y d2 ~120 cm
@@ -119,8 +119,8 @@ bool enlace = false;
 String comando = "";
 
 int malas1 = 0, buenas1 = 0, malas2 = 0;
-int malasServo = 0;
-int fallaInyectada = 0;           // 0 ninguna, 1 sensor 1, 2 sensor 2, 3 servo (comando F)               // muestras en que lo visto no calza con el ángulo ordenado
+int malasServo = 0;               // muestras en que lo visto no calza con el ángulo ordenado
+int fallaInyectada = 0;           // 0 ninguna, 1 sensor 1, 2 sensor 2, 3 servo (comando F)
 float d2Ult = -1;                 // última lectura plausible de d2 (para el sensor virtual)
 uint8_t edadD2 = 255;             // muestras desde esa lectura
 

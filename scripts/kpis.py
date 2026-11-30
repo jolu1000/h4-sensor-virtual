@@ -6,12 +6,29 @@ Uso:
     python3 kpis.py                     # resumen de todas las pruebas
     python3 kpis.py --grafico P2        # además, gráfico de la prueba P2 (prueba_P2.png)
 
+Solo se tabulan las pruebas de la entrega (etiquetas P1, P2, ..., P4_fisica). Las corridas
+diag*, P2_descartada*, demo y revision son diagnósticos o la grabación de la demo.
+
 Cómo se mide cada tiempo de detección (t_estado - t_falla):
-  - Sensor principal: t_falla = primera muestra mala (sin eco o |d1 - d1_est| > 15 cm)
-    de la racha que termina en el cambio a SENSOR_VIRTUAL.
-  - Sensor secundario: t_falla = primera muestra sin eco de d2 de la racha previa.
-  - Servo: t_falla = marca "m" del operador (registrar.py) más cercana antes del cambio.
+  - Si la falla se inyectó por software (F1, F2, F3), t_falla = instante del mensaje
+    "# falla inyectada" del Arduino (exacto).
+  - Sensor principal sin inyección (P2, cable desconectado a mano): t_falla = primera muestra
+    mala de la racha que termina en SENSOR_VIRTUAL (sin eco, o en la zona B d1 fuera del panel
+    o con |d1 - d1_est| > 5 cm). Subestima el tiempo real en hasta un período (100 ms),
+    porque la desconexión ocurre en algún momento entre esa muestra y la anterior.
+  - Sensor secundario sin inyección: igual, con la primera muestra sin eco de d2.
+  - Servo sin inyección (P4_fisica): t_falla = marca "m" del operador. Incluye el retraso
+    humano entre escribir la marca y sacar el cable, así que sobrestima el tiempo real.
   - Enlace: t_falla = momento en que se cortó el heartbeat (comando "h").
+
+Reconfiguración exitosa (sensor 1): la falla se detecta en <= 0,5 s y, en la muestra del
+cambio a SENSOR_VIRTUAL, d1_est existe y está en el rango plausible (10-30 cm).
+
+RMSE base: error que se obtendría prediciendo siempre la media de d1 (referencia para
+juzgar si el sensor virtual aporta algo).
+
+ZONA_B corresponde a las pruebas P1-P5 (barrido 64-104°). Para el firmware ajustado para la
+demo (barrido 70-112°) la zona B es 90-94°.
 """
 import argparse
 import sqlite3
@@ -24,7 +41,7 @@ RAIZ = Path(__file__).resolve().parent.parent   # carpeta del proyecto
 RANGO = (10.0, 30.0)     # igual que RANGO_MIN/RANGO_MAX del sketch (montaje del 29-11)
 DISCREPANCIA = 5.0       # igual que DISCREPANCIA_CM del sketch
 PANEL_MAX = 19.0         # igual que panelMax (comando U) del sketch
-ZONA_B = (84, 88)        # igual que ZONA_B_MIN/ZONA_B_MAX: única zona donde se compara d1
+ZONA_B = (84, 88)        # ZONA_B_MIN/ZONA_B_MAX con que se hicieron P1-P5 (ver docstring)
 NOMBRE = {0: "NORMAL", 1: "SENSOR_VIRTUAL", 2: "MODO_SEGURO"}
 
 
@@ -79,10 +96,17 @@ def analizar(L, E):
         e = np.array([a - b for a, b in pares])
         r["rmse_virtual_cm"] = float(np.sqrt(np.mean(e ** 2)))
         r["mae_virtual_cm"] = float(np.mean(np.abs(e)))
+        d1s = np.array([a for a, _ in pares])
+        r["rmse_base_cm"] = float(d1s.std())
 
-    # t_falla: marca "m" del operador o falla inyectada por software (comando F1..F3)
-    marcas = [ev for ev in E if ev[1] == "falla" or
-              (ev[1] == "arduino" and "falla inyectada F" in ev[2] and "F0" not in ev[2])]
+    def inyecciones(n):
+        return [ev[0] for ev in E if ev[1] == "arduino" and f"falla inyectada F{n}" in ev[2]]
+    iny1, iny2, iny3 = inyecciones(1), inyecciones(2), inyecciones(3)
+    marcas = [ev[0] for ev in E if ev[1] == "falla"] + iny3      # para el servo
+
+    def ultima(ts, te):
+        previas = [t for t in ts if t <= te and te - t < 10]
+        return previas[-1] if previas else None
     hb_off = [ev for ev in E if ev[1] == "hb_off"]
     det_s1, det_s2, det_servo, reconf_ok = [], [], [], []
     transiciones = 0
@@ -93,21 +117,24 @@ def analizar(L, E):
         transiciones += 1
         te = L[i][0]
         if ahora == 1:
-            k = inicio_racha(L, i, mala1)
-            if k is not None:
-                dt = te - L[k][0]
+            tf = ultima(iny1, te)
+            if tf is None:
+                k = inicio_racha(L, i, mala1)
+                tf = L[k][0] if k is not None else None
+            if tf is not None:
+                dt = te - tf
                 det_s1.append(dt)
-                # Reconfiguración exitosa: detectada en <= 0,5 s y después vuelve sola a NORMAL
-                vuelve = any(f[5] == 0 for f in L[i:i + 600])
-                reconf_ok.append(dt <= 0.5 and vuelve)
+                d1e = L[i][4]
+                reconf_ok.append(dt <= 0.5 and d1e is not None and RANGO[0] <= d1e <= RANGO[1])
         elif ahora == 2:
+            tf2 = ultima(iny2, te)
             k = inicio_racha(L, i, lambda f: f[3] is None)
-            if k is not None:
-                det_s2.append(te - L[k][0])
+            if tf2 is not None or k is not None:
+                det_s2.append(te - (tf2 if tf2 is not None else L[k][0]))
             else:
-                previas = [m for m in marcas if m[0] <= te and te - m[0] < 10]
-                if previas:
-                    det_servo.append(te - previas[-1][0])
+                tm = ultima(marcas, te)
+                if tm is not None:
+                    det_servo.append(te - tm)
     r["transiciones"] = transiciones
 
     det_enl = []
@@ -162,12 +189,13 @@ def main():
     ap.add_argument("--grafico", help="prueba a graficar (P1..P6, demo, ...)")
     args = ap.parse_args()
     con = sqlite3.connect(args.db)
-    pruebas = [p for (p,) in con.execute(
-        "SELECT DISTINCT prueba FROM lecturas ORDER BY prueba")]
+    import re
+    pruebas = [p for (p,) in con.execute("SELECT DISTINCT prueba FROM lecturas ORDER BY prueba")
+               if re.fullmatch(r"P\d(_fisica)?", p or "")]
     metas = {"det_sensor1_ms": 500, "det_sensor2_ms": 500, "det_servo_s": 2, "det_enlace_s": 3.5}
-    lineas = ["| Prueba | Muestras | Disp. [%] | RMSE virtual [cm] | Det. sensor 1 [ms] | "
+    lineas = ["| Prueba | Muestras | Disp. [%] | RMSE virtual [cm] | RMSE base [cm] | Det. sensor 1 [ms] | "
               "Det. sensor 2 [ms] | Det. servo [s] | Det. enlace [s] | Reconf. [%] | Cambios de estado |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for p in pruebas:
         L, E = cargar(con, p)
         r = analizar(L, E)
@@ -180,7 +208,7 @@ def main():
                 ok = "✔" if mx <= metas[k] else "✘"
                 return f"{media:.2f} (máx {mx:.2f}, n={n}) {ok}"
             return f"{v:.1f}" if isinstance(v, float) else str(v)
-        lineas.append(f"| {p} | {r['n']} | {cel('disponibilidad_%')} | {cel('rmse_virtual_cm')} | "
+        lineas.append(f"| {p} | {r['n']} | {cel('disponibilidad_%')} | {cel('rmse_virtual_cm')} | {cel('rmse_base_cm')} | "
                       f"{cel('det_sensor1_ms')} | {cel('det_sensor2_ms')} | {cel('det_servo_s')} | "
                       f"{cel('det_enlace_s')} | {cel('reconfiguracion_%')} | {cel('transiciones')} |")
     tabla = "\n".join(lineas)
@@ -189,7 +217,13 @@ def main():
         f.write("# KPIs del proyecto H4\n\n" + tabla + "\n\n"
                 "Metas: disponibilidad >= 99 %, RMSE <= 3 cm, sensor 1 y 2 <= 500 ms, "
                 "servo <= 2 s, enlace <= 3,5 s, reconfiguración >= 95 %, "
-                "0 cambios de estado en P1.\n")
+                "0 cambios de estado en P1.\n\n"
+                "- RMSE base: error al predecir siempre la media de d1. Si el RMSE virtual no es menor, "
+                "la prueba no demuestra que el sensor virtual aporte información (el panel casi no se mueve).\n"
+                "- P2: tiempo medido desde la primera muestra mala (subestima hasta 100 ms). "
+                "P3 y P4: desde la inyección (exacto). P4_fisica: desde la marca del operador "
+                "(incluye el retraso humano).\n"
+                "- Reconf.: detección <= 0,5 s y d1_est válido al detectar.\n")
     print("\nTabla guardada en resultados/kpis.md")
     if args.grafico:
         L, E = cargar(con, args.grafico)

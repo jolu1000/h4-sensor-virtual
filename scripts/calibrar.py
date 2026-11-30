@@ -92,8 +92,13 @@ def ajustar(con, sesion, semilla=7, pendiente=None):
         a = pendiente
         b = float(np.mean(ent[:, 1] - a * ent[:, 2]))
     err = pru[:, 1] - (a * pru[:, 2] + b)
+    a_libre, b_libre = np.polyfit(ent[:, 2], ent[:, 1], 1)
+    err_libre = pru[:, 1] - (a_libre * pru[:, 2] + b_libre)
+    err_base = pru[:, 1] - ent[:, 1].mean()          # línea base: predecir siempre la media de d1
     res = {
         "a": a, "b": b,
+        "a_libre": float(a_libre), "rmse_libre": float(np.sqrt(np.mean(err_libre ** 2))),
+        "rmse_base": float(np.sqrt(np.mean(err_base ** 2))), "sd_d1": float(datos[:, 1].std()),
         "rmse": float(np.sqrt(np.mean(err ** 2))),
         "mae": float(np.mean(np.abs(err))),
         "r": float(np.corrcoef(datos[:, 1], datos[:, 2])[0, 1]),
@@ -161,6 +166,10 @@ def main():
     print(f"  d1_est = {res['a']:.4f} * d2 + {res['b']:.3f}")
     print(f"  RMSE (prueba) = {res['rmse']:.2f} cm   MAE = {res['mae']:.2f} cm   r = {res['r']:.3f}")
     print(f"  Meta del informe: RMSE <= 3 cm -> {'CUMPLE' if res['rmse'] <= 3 else 'NO cumple'}")
+    print(f"  Pendiente libre: a = {res['a_libre']:.3f} (RMSE {res['rmse_libre']:.2f} cm)")
+    print(f"  Línea base (predecir la media de d1): RMSE {res['rmse_base']:.2f} cm; desv. est. de d1 = {res['sd_d1']:.2f} cm")
+    if res["rmse"] >= res["rmse_base"]:
+        print("  OJO: el sensor virtual no mejora la línea base; d1 varía demasiado poco para validarlo.")
     print(f"  Gráfico: {args.salida}")
 
     if args.guardar:
